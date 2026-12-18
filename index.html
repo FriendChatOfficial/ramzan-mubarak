@@ -158,6 +158,42 @@
   .channel p { font-size: 14px; margin-bottom: 9px; }
   .channel-url { display: block; margin-top: 8px; font-size: 11.5px; word-break: break-all; opacity: .8; color: inherit; }
 
+  .admin-wrap { text-align: center; }
+  .admin-btn {
+    border: 1px solid rgba(212,175,55,.6); background: transparent; color: inherit;
+    font-size: 12.5px; font-weight: 700; padding: 7px 16px; border-radius: 999px; cursor: pointer;
+    opacity: .85;
+  }
+  .admin-modal {
+    display: none; position: fixed; inset: 0; z-index: 20;
+    background: rgba(0,0,0,.72); align-items: center; justify-content: center; padding: 18px;
+  }
+  .admin-modal.show { display: flex; }
+  .admin-box {
+    background: #0b2e3d; color: #fff; border: 1px solid rgba(212,175,55,.65);
+    border-radius: 18px; padding: 20px 18px; width: 100%; max-width: 360px; text-align: center;
+  }
+  .admin-box h2 { font-size: 19px; color: #f5c542; margin-bottom: 12px; }
+  .admin-box input {
+    width: 100%; height: 44px; border-radius: 11px; border: 1px solid rgba(255,255,255,.35);
+    background: rgba(255,255,255,.08); color: #fff; padding: 0 12px; font-size: 16px; outline: none;
+    text-align: center; margin-bottom: 10px;
+  }
+  .admin-error { display: none; color: #fca5a5; font-size: 13.5px; font-weight: 700; margin-bottom: 10px; }
+  .admin-error.show { display: block; }
+  .admin-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .admin-actions button {
+    border: 0; cursor: pointer; border-radius: 10px; padding: 10px 18px;
+    font-weight: 800; font-size: 14.5px;
+  }
+  .admin-open-btn { background: #f5c542; color: #3a2a00; }
+  .admin-close-btn { background: rgba(255,255,255,.14); color: #fff; }
+  .admin-counts { display: none; }
+  .admin-counts.show { display: block; }
+  .count-row { margin: 14px 0; }
+  .count-label { font-size: 13.5px; opacity: .9; }
+  .count-num { font-size: 44px; font-weight: 900; color: #f5c542; line-height: 1.15; }
+
   #flowers { position: fixed; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
   .flower { position: absolute; top: -40px; animation-name: fall; animation-timing-function: linear; animation-fill-mode: forwards; }
   @keyframes fall {
@@ -225,11 +261,85 @@
     </a>
     <a class="channel-url" href="https://whatsapp.com/channel/0029Vb5enMZIiRol30wFDy1l" target="_blank" rel="noopener">https://whatsapp.com/channel/0029Vb5enMZIiRol30wFDy1l</a>
   </section>
+
+  <div class="admin-wrap">
+    <button class="admin-btn" id="adminBtn" type="button">Admin Panel</button>
+  </div>
 </main>
+
+<div class="admin-modal" id="adminModal" role="dialog" aria-label="Admin Panel">
+  <div class="admin-box">
+    <h2>Admin Panel</h2>
+    <div id="adminLogin">
+      <input id="adminPass" type="password" placeholder="Password likhein" autocomplete="off">
+      <div class="admin-error" id="adminError">Ghalat password hai</div>
+      <div class="admin-actions">
+        <button class="admin-open-btn" id="adminOpenBtn" type="button">Open Karein</button>
+        <button class="admin-close-btn" id="adminCancelBtn" type="button">Band Karein</button>
+      </div>
+    </div>
+    <div class="admin-counts" id="adminCounts">
+      <div class="count-row">
+        <div class="count-label">Link kholne walay user (total opens)</div>
+        <div class="count-num" id="openCount">…</div>
+      </div>
+      <div class="count-row">
+        <div class="count-label">WhatsApp link par tap</div>
+        <div class="count-num" id="waCount">…</div>
+      </div>
+      <div class="admin-actions">
+        <button class="admin-open-btn" id="adminRefreshBtn" type="button">Refresh Karein</button>
+        <button class="admin-close-btn" id="adminCloseBtn" type="button">Band Karein</button>
+      </div>
+    </div>
+  </div>
+</div>
 <div id="flowers" aria-hidden="true"></div>
 
 <script>
   var PUBLIC_LINK = "https://friendchatofficial.github.io/ramzan-mubarak/";
+
+  /* Real counters — Awais ki Firebase (friend-99ce0), collection ramzanCounter */
+  var FS_BASE = "https://firestore.googleapis.com/v1/projects/friend-99ce0/databases/(default)/documents/ramzanCounter/";
+
+  function fsReadCount(doc) {
+    return fetch(FS_BASE + doc, { keepalive: true }).then(function (res) {
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error("read " + res.status);
+      return res.json().then(function (data) {
+        var v = data && data.fields && data.fields.count && data.fields.count.integerValue;
+        return parseInt(v, 10) || 0;
+      });
+    });
+  }
+
+  function fsWriteCount(doc, count) {
+    return fetch(FS_BASE + doc + "?updateMask.fieldPaths=count", {
+      method: "PATCH",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: { count: { integerValue: String(count) } } })
+    });
+  }
+
+  /* Fire-and-forget: counter fail ho to page/WhatsApp kabhi na ruke */
+  function incrementCounter(doc) {
+    try {
+      fsReadCount(doc).then(function (current) {
+        return fsWriteCount(doc, current === null ? 1 : current + 1);
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  /* Link open count — aik tab session mein sirf aik dafa */
+  try {
+    if (!sessionStorage.getItem("ramzanCounted")) {
+      sessionStorage.setItem("ramzanCounted", "1");
+      incrementCounter("main");
+    }
+  } catch (e) {
+    incrementCounter("main");
+  }
 
   function buildShareLink(name) {
     var clean = (name || "").trim();
@@ -281,6 +391,7 @@
       return;
     }
     savedName = name;
+    incrementCounter("whatsapp");
     shareMsg.value = buildMessage(name);
     shareLink.value = buildShareLink(name);
     shareBox.classList.add("show");
@@ -329,6 +440,77 @@
     document.body.classList.remove("open");
     document.getElementById("flowers").innerHTML = "";
     window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  /* WhatsApp channel tap count */
+  var channelLinks = document.querySelectorAll(".channel a");
+  for (var ci = 0; ci < channelLinks.length; ci++) {
+    channelLinks[ci].addEventListener("click", function () {
+      incrementCounter("whatsapp");
+    });
+  }
+
+  /* Admin Panel — har dafa password, panel kholne se count nahi barhta */
+  var ADMIN_PASS = "admin123";
+  var adminBtn = document.getElementById("adminBtn");
+  var adminModal = document.getElementById("adminModal");
+  var adminLogin = document.getElementById("adminLogin");
+  var adminCounts = document.getElementById("adminCounts");
+  var adminPass = document.getElementById("adminPass");
+  var adminError = document.getElementById("adminError");
+  var openCountEl = document.getElementById("openCount");
+  var waCountEl = document.getElementById("waCount");
+
+  function loadAdminCounts() {
+    openCountEl.textContent = "…";
+    waCountEl.textContent = "…";
+    fsReadCount("main").then(function (n) {
+      openCountEl.textContent = n === null ? "0" : String(n);
+    }).catch(function () { openCountEl.textContent = "?"; });
+    fsReadCount("whatsapp").then(function (n) {
+      waCountEl.textContent = n === null ? "0" : String(n);
+    }).catch(function () { waCountEl.textContent = "?"; });
+  }
+
+  function closeAdmin() {
+    adminModal.classList.remove("show");
+    adminCounts.classList.remove("show");
+    adminLogin.style.display = "";
+    adminPass.value = "";
+    adminError.classList.remove("show");
+  }
+
+  adminBtn.addEventListener("click", function () {
+    adminPass.value = "";
+    adminError.classList.remove("show");
+    adminCounts.classList.remove("show");
+    adminLogin.style.display = "";
+    adminModal.classList.add("show");
+    adminPass.focus();
+  });
+
+  document.getElementById("adminOpenBtn").addEventListener("click", function () {
+    if (adminPass.value !== ADMIN_PASS) {
+      adminError.classList.add("show");
+      adminPass.value = "";
+      adminPass.focus();
+      return;
+    }
+    adminError.classList.remove("show");
+    adminLogin.style.display = "none";
+    adminCounts.classList.add("show");
+    loadAdminCounts();
+  });
+
+  adminPass.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") document.getElementById("adminOpenBtn").click();
+  });
+
+  document.getElementById("adminRefreshBtn").addEventListener("click", loadAdminCounts);
+  document.getElementById("adminCloseBtn").addEventListener("click", closeAdmin);
+  document.getElementById("adminCancelBtn").addEventListener("click", closeAdmin);
+  adminModal.addEventListener("click", function (e) {
+    if (e.target === adminModal) closeAdmin();
   });
 </script>
 </body>
